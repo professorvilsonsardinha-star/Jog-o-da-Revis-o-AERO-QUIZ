@@ -1,0 +1,643 @@
+<!doctype html>
+<html lang="pt-BR">
+ <head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Aero Quiz 2D - Jogão da Revisão</title>
+  <style>
+        * { box-sizing: border-box; user-select: none; margin: 0; padding: 0; }
+        body {
+            background: #050510;
+            color: #fff;
+            font-family: 'Courier New', Courier, monospace;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            overflow: hidden;
+        }
+
+        #game-wrapper {
+            position: relative;
+            width: min(760px, 95vw);
+            height: min(580px, 94vh);
+            background: #000;
+            border: 4px solid #00f0ff;
+            box-shadow: 0 0 25px rgba(0, 240, 255, 0.5);
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+
+        /* HUD */
+        #hud {
+            position: absolute;
+            top: 0; left: 0; width: 100%;
+            padding: 8px 14px;
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+            z-index: 10;
+            background: linear-gradient(to bottom, rgba(0,0,0,0.85), transparent);
+        }
+        .fighter-hud { width: 32%; }
+        .hud-name { font-weight: bold; font-size: 12px; margin-bottom: 4px; text-transform: uppercase; }
+        .bar-bg { width: 100%; height: 14px; background: #222; border: 2px solid #fff; border-radius: 4px; overflow: hidden; }
+        .hp-bar { height: 100%; background: #00ff66; width: 100%; transition: width 0.2s ease, background 0.2s ease; }
+        #enemy-hp { background: #ff0055; }
+        
+        #center-hud { text-align: center; width: 36%; }
+        #stage-title { color: #ffe600; font-size: 11px; font-weight: bold; }
+        #timer-display { font-size: 20px; color: #00f0ff; font-weight: bold; text-shadow: 0 0 8px #00f0ff; margin: 2px 0; transition: color 0.2s; }
+        #timer-display.danger { color: #ff0000; animation: blink 0.4s infinite alternate; }
+
+        @keyframes blink {
+            from { opacity: 1; transform: scale(1); }
+            to { opacity: 0.6; transform: scale(1.1); }
+        }
+
+        /* Painel de Pontuação */
+        .score-board {
+            font-size: 10px;
+            display: flex;
+            justify-content: space-around;
+            color: #00f0ff;
+            background: rgba(0, 0, 0, 0.5);
+            padding: 2px 4px;
+            border-radius: 4px;
+            border: 1px solid rgba(0, 240, 255, 0.3);
+        }
+
+        /* Canvas */
+        canvas { width: 100%; height: 58%; background: #020208; display: block; }
+
+        /* Quiz Panel */
+        #quiz-panel {
+            height: 42%; background: #000008; border-top: 3px solid #00f0ff;
+            padding: 10px 16px; display: flex; flex-direction: column;
+            justify-content: space-around; align-items: center; z-index: 10;
+        }
+
+        #question-text {
+            font-size: clamp(14px, 2.5vw, 19px); color: #ffe600;
+            text-shadow: 0 0 8px rgba(255, 230, 0, 0.4); margin-bottom: 4px;
+            text-align: center; font-weight: bold; line-height: 1.2;
+        }
+
+        .options-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; width: 100%; max-width: 680px; }
+        .btn-opt {
+            background: #030a16; color: #00f0ff; border: 2px solid #00f0ff; padding: 8px 10px;
+            font-size: clamp(12px, 2.1vw, 16px); font-family: inherit; font-weight: bold;
+            cursor: pointer; border-radius: 8px; transition: all 0.1s ease;
+            position: relative; min-height: 42px; display: flex; justify-content: center; align-items: center;
+            text-align: center;
+        }
+        .btn-opt:hover:not(:disabled) { background: #00f0ff; color: #000; transform: translateY(-2px); }
+        .btn-opt:disabled { opacity: 0.8; cursor: default; }
+        .btn-opt.correct { background: #00ff66 !important; color: #000 !important; border-color: #00ff66 !important; box-shadow: 0 0 15px #00ff66 !important; }
+        .btn-opt.wrong { background: #ff0055 !important; color: #fff !important; border-color: #ff0055 !important; box-shadow: 0 0 15px #ff0055 !important; }
+        .btn-opt.reveal-correct { background: #0088ff !important; color: #fff !important; border-color: #0088ff !important; }
+
+        /* Overlays */
+        .overlay {
+            position: absolute; inset: 0; background: rgba(5, 5, 15, 0.95); display: flex;
+            flex-direction: column; justify-content: center; align-items: center; z-index: 100; text-align: center; padding: 20px;
+        }
+        .overlay h1 { font-size: clamp(24px, 5vw, 36px); color: #00f0ff; margin-bottom: 10px; text-shadow: 0 0 10px #00f0ff; }
+        .overlay p { font-size: clamp(12px, 2.5vw, 15px); line-height: 1.4; max-width: 90%; margin-bottom: 20px; color: #ccc; }
+        .score-summary { background: rgba(0, 240, 255, 0.1); border: 1px solid #00f0ff; padding: 10px 20px; border-radius: 8px; margin-bottom: 15px; font-size: 14px; }
+        .btn-main { padding: 10px 24px; font-size: 16px; font-weight: bold; font-family: inherit; color: #fff; background: #ff007f; border: none; cursor: pointer; border-radius: 5px; box-shadow: 0 0 10px #ff007f; }
+        .btn-main:hover { transform: scale(1.05); }
+        .hide { display: none !important; }
+  </style>
+ </head>
+ <body>
+  <div id="game-wrapper">
+   <div id="overlay" class="overlay">
+    <h1 id="overlay-title">AERO QUIZ: BATALHA ESPACIAL</h1>
+    <p id="overlay-desc">Jogão da Revisão de Educação Física!
+     <br>
+     <br>
+     • Responda antes que o tempo de <strong>20 segundos</strong> acabe.
+     <br>
+     • Acerte para destruir o cruzador inimigo com disparos de laser!</p>
+    <div id="high-score-display" class="score-summary">
+     RECORDE ATUAL: <span id="overlay-highscore" style="color: #ffe600; font-weight: bold;">0</span> PTS
+    </div>
+    <button id="btn-start" class="btn-main">DECOLAR</button>
+   </div>
+   <div id="hud">
+    <div class="fighter-hud">
+     <div class="hud-name" style="color: #00f0ff;">🚀 NAVE CAÇA</div>
+     <div class="bar-bg">
+      <div id="player-hp" class="hp-bar"></div>
+     </div>
+    </div>
+    <div id="center-hud">
+     <div id="stage-title">FASE 1/10 (Revisão)</div>
+     <div id="timer-display">20.0</div>
+     <div class="score-board">
+      <div>PTS: <span id="score-display">0</span></div>
+      <div>HI: <span id="highscore-hud-display">0</span></div>
+     </div>
+    </div>
+    <div class="fighter-hud">
+     <div class="hud-name" style="color: #ff0055; text-align: right;" id="enemy-name">NAVE CHEFE 🇧🇷</div>
+     <div class="bar-bg">
+      <div id="enemy-hp" class="hp-bar"></div>
+     </div>
+    </div>
+   </div>
+   <canvas id="stageCanvas" width="720" height="300"></canvas>
+   <div id="quiz-panel">
+    <div id="question-text">Pressione Decolar...</div>
+    <div class="options-grid" id="options-grid"></div>
+   </div>
+  </div>
+  <script>
+    let audioCtx = null;
+    let bgmInterval = null;
+
+    function initAudio() {
+        if (!audioCtx) {
+            try {
+                const AudioClass = window.AudioContext || window.webkitAudioContext;
+                if (AudioClass) audioCtx = new AudioClass();
+            } catch(e) {}
+        }
+        if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+    }
+
+    // Nova trilha sonora espacial 8-bit otimizada
+    const spaceMelody = [
+        330, 392, 440, 523, 440, 392, 330, 0,
+        294, 349, 392, 440, 392, 349, 294, 0,
+        261, 294, 330, 392, 330, 294, 261, 196,
+        220, 261, 294, 330, 392, 440, 523, 0
+    ];
+    let noteIndex = 0;
+
+    function startBGM() {
+        stopBGM();
+        noteIndex = 0;
+        bgmInterval = setInterval(() => {
+            if (!audioCtx || !gameRunning) return;
+            const freq = spaceMelody[noteIndex];
+            noteIndex = (noteIndex + 1) % spaceMelody.length;
+            if (freq > 0) {
+                try {
+                    const osc = audioCtx.createOscillator();
+                    const gain = audioCtx.createGain();
+                    osc.type = 'triangle'; 
+                    osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+                    gain.gain.setValueAtTime(0.03, audioCtx.currentTime);
+                    gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.15);
+                    osc.connect(gain); gain.connect(audioCtx.destination);
+                    osc.start(); osc.stop(audioCtx.currentTime + 0.15);
+                } catch(e) {}
+            }
+        }, 130);
+    }
+
+    function stopBGM() { if (bgmInterval) { clearInterval(bgmInterval); bgmInterval = null; } }
+
+    function playSound(type) {
+        if (!audioCtx) return;
+        try {
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.connect(gain); gain.connect(audioCtx.destination);
+            const now = audioCtx.currentTime;
+
+            if (type === 'laser') { 
+                osc.type = 'sawtooth'; osc.frequency.setValueAtTime(700, now); osc.frequency.exponentialRampToValueAtTime(120, now + 0.15);
+                gain.gain.setValueAtTime(0.2, now); gain.gain.exponentialRampToValueAtTime(0.01, now + 0.15);
+                osc.start(now); osc.stop(now + 0.15);
+            } else if (type === 'wrong') { 
+                osc.type = 'square'; osc.frequency.setValueAtTime(200, now); osc.frequency.setValueAtTime(100, now + 0.2);
+                gain.gain.setValueAtTime(0.25, now); gain.gain.exponentialRampToValueAtTime(0.01, now + 0.25);
+                osc.start(now); osc.stop(now + 0.25);
+            } else if (type === 'explosion') {
+                osc.type = 'sawtooth'; osc.frequency.setValueAtTime(150, now); osc.frequency.exponentialRampToValueAtTime(30, now + 0.4);
+                gain.gain.setValueAtTime(0.3, now); gain.gain.exponentialRampToValueAtTime(0.01, now + 0.4);
+                osc.start(now); osc.stop(now + 0.4);
+            } else if (type === 'win') {
+                osc.type = 'triangle'; osc.frequency.setValueAtTime(300, now); osc.frequency.setValueAtTime(600, now + 0.2);
+                gain.gain.setValueAtTime(0.25, now); gain.gain.exponentialRampToValueAtTime(0.01, now + 0.35);
+                osc.start(now); osc.stop(now + 0.35);
+            }
+        } catch(e) {}
+    }
+
+    // ACERVO REVISADO E CORRIGIDO (Tango e demais questões validados com a avaliação)
+    const masterPool = [
+        { category: "Handebol", q: "No Handebol, qual é a principal função do Armador Central?", opts: ["Organizar as jogadas e ditar o ritmo no centro", "Atuar apenas colado na linha de fundo defendendo", "Cobrar todas as faltas laterais de lateral", "Ficar impedido dentro da área do goleiro"], answer: 0 },
+        { category: "Handebol", q: "Qual a função dos Armadores Direito e Esquerdo no ataque do Handebol?", opts: ["Armar jogadas pelas laterais e arremessar de longe", "Defender o gol no lugar do goleiro titular", "Ficar correndo sem tocar na bola na linha central", "Cobrar tiros de meta exclusivos"], answer: 0 },
+        { category: "Handebol", q: "O que fazem os Pontas no sistema ofensivo do Handebol?", opts: ["Finalizam as jogadas bem próximos às linhas laterais", "Organizam a defesa na linha dos 9 metros", "Cobram os tiros livres centrais", "Substituem o técnico em caso de expulsão"], answer: 0 },
+        { category: "Handebol", q: "Qual é o papel do Pivô no Handebol?", opts: ["Jogar infiltrado no meio da defesa adversária criando espaços", "Ficar isolado na linha de fundo defensiva", "Cobrar todos os tiros de 7 metros", "Atuar correndo apenas pelas extremidades laterais"], answer: 0 },
+        { category: "Handebol", q: "Ao executar um tiro livre no Handebol, o que o batedor deve fazer?", opts: ["Manter pelo menos um pé em contato com o chão até a bola sair da mão", "Dar uma corrida livre com três saltos acrobáticos", "Cobrar de dentro da área restrita do goleiro", "Chutar a bola com os pés, como no Futsal"], answer: 0 },
+        { category: "Handebol", q: "Quantos passos um jogador pode dar com a bola na mão no Handebol antes de precisar driblar?", opts: ["Até 3 passos", "Até 5 passos", "Até 2 passos", "Quantos passos quiser"], answer: 0 },
+        { category: "Handebol", q: "Qual é a distância oficial da linha da área de baliza (área do goleiro) no Handebol?", opts: ["Área de 6 metros", "Área de 9 metros", "Área de 7 metros", "Área de 4 metros"], answer: 0 },
+        
+        { category: "Futsal", q: "Quais são considerados fundamentos técnicos essenciais no Futsal?", opts: ["Passe, condução, drible e finalização", "Arremesso de 7 metros com barreira", "Rebatida com taco e corrida pelas bases", "Postura corporal e giros de salão"], answer: 0 },
+        { category: "Futsal", q: "Qual é a principal função do pivô ofensivo no Futsal?", opts: ["Proteger a bola de costas para a marcação", "Defender a trave como goleiro fixo", "Cobrar todos os tiros livres diretos", "Ficar fixo apenas na linha lateral"], answer: 0 },
+
+        { category: "Esportes de Taco", q: "Qual é a principal característica pedagógica dos esportes de campo e taco?", opts: ["Rebater a bola arremessada e correr para pontuar nas bases", "Conduzir a bola com os pés superando defesas em quadra", "Passar a bola por cima de uma rede alta sem deixar cair", "Executar lutas corporais de contato direto individual"], answer: 0 },
+        { category: "Kickball", q: "Por que o Kickball é muito utilizado na escola como transição para o Beisebol?", opts: ["Substitui o uso do taco difícil por um chute na bola", "Usa as regras de gol a gol idênticas ao Futsal", "Exige patins em vez de tênis de corrida nas bases", "Utiliza uma rede de vôlei central na quadra"], answer: 0 },
+
+        { category: "Mídia", q: "Qual é o papel fundamental da mídia esportiva em relação aos problemas éticos no esporte?", opts: ["Informar, expor e gerar debates sobre doping e corrupção", "Esconder irregularidades para proteger os campeonatos", "Incentivar a violência entre torcidas para gerar lucro", "Atuar de forma completamente neutra sem opinar"], answer: 0 },
+
+        { category: "Danças de Salão", q: "O que caracteriza estruturalmente as danças de salão tradicionais?", opts: ["Execução em dupla com sintonia ao ritmo da música", "Apresentações individuais acrobáticas e isoladas", "Coreografias militares rígidas sem interação social", "Competições de velocidade sem acompanhamento musical"], answer: 0 },
+        { category: "Danças de Salão", q: "Originário da Argentina, o Tango caracteriza-se principalmente por:", opts: ["Movimentos marcantes, postura firme e forte expressão emocional", "Saltos ornamentais e acrobacias aéertas de solo", "Ritmo acelerado típico de festas juninas brasileiras", "Passos livres e improvisados de danças urbanas de rua"], answer: 0 },
+        { category: "Danças de Salão", q: "A Valsa, dança clássica de origem europeia, é conhecida por:", opts: ["Compasso em três tempos (1, 2, 3) e movimentos suaves", "Ritmo acelerado de salsa com giros caribenhos rápidos", "Passos marcados e dramáticos típicos do tango argentino", "Interação eletrônica e passos livres de forró moderno"], answer: 0 },
+        { category: "Danças de Salão", q: "Além da coordenação motora, o que a prática regular das danças de salão estimula?", opts: ["Respeito, cooperação, socialização e expressão corporal", "Isolamento social e competitividade individual agressiva", "Apenas o ganho de força muscular extrema nos braços", "A eliminação completa da atividade física regular"], answer: 0 }
+,
+        { category: "Handebol", q: "Quantos jogadores de cada equipe ficam em quadra no Handebol?", opts: ["7 jogadores", "5 jogadores", "9 jogadores", "11 jogadores"], answer: 0 },
+        { category: "Handebol", q: "Qual jogador pode atuar dentro da área de gol no Handebol?", opts: ["O goleiro", "O ponta", "O pivô", "O armador central"], answer: 0 },
+        { category: "Handebol", q: "Qual é a finalidade principal do passe no Handebol?", opts: ["Movimentar a bola entre os jogadores e criar oportunidades de ataque", "Parar o cronômetro", "Marcar o adversário sem bola", "Substituir o goleiro"], answer: 0 },
+        { category: "Handebol", q: "O que é um tiro de 7 metros no Handebol?", opts: ["Uma cobrança concedida após uma clara oportunidade de gol ser impedida ilegalmente", "Um passe lateral", "Uma saída de bola do goleiro", "Um arremesso feito sempre pelo pivô"], answer: 0 },
+        { category: "Handebol", q: "Qual é uma característica importante da defesa no Handebol?", opts: ["Impedir a progressão do ataque e dificultar os arremessos", "Ficar parada atrás da linha de fundo", "Deixar o adversário entrar livremente na área", "Usar os pés para conduzir a bola"], answer: 0 },
+        { category: "Handebol", q: "O que acontece quando a bola sai pela linha lateral no Handebol?", opts: ["É cobrado um tiro lateral", "É sempre marcado um tiro de 7 metros", "O jogo termina", "O goleiro cobra um escanteio"], answer: 0 },
+        { category: "Handebol", q: "Qual fundamento permite ao jogador avançar com a bola quicando-a no chão?", opts: ["Drible", "Bloqueio", "Cabeceio", "Saque"], answer: 0 },
+        { category: "Handebol", q: "Por que a movimentação sem bola é importante no ataque do Handebol?", opts: ["Para criar espaços e opções de passe", "Para impedir o goleiro de se movimentar", "Para evitar qualquer troca de posição", "Para diminuir o número de jogadores em quadra"], answer: 0 },
+        { category: "Handebol", q: "Qual fundamento é usado para tentar marcar um gol no Handebol?", opts: ["Arremesso", "Saque", "Rebatida", "Chute de escanteio"], answer: 0 },
+        { category: "Handebol", q: "O que é uma interceptação no Handebol?", opts: ["A recuperação da bola ao cortar um passe adversário", "Um tipo de tiro de 7 metros", "Uma troca obrigatória de goleiro", "Um arremesso feito de costas"], answer: 0 },
+
+        { category: "Futsal", q: "Quantos jogadores de cada equipe começam normalmente uma partida de Futsal em quadra?", opts: ["5 jogadores", "7 jogadores", "9 jogadores", "11 jogadores"], answer: 0 },
+        { category: "Futsal", q: "Qual é a principal função do goleiro no Futsal?", opts: ["Defender a própria meta e iniciar jogadas quando possível", "Atuar somente no ataque", "Cobrar todos os laterais", "Ficar fora da quadra"], answer: 0 },
+        { category: "Futsal", q: "O que é condução de bola no Futsal?", opts: ["Deslocar-se controlando a bola com os pés", "Arremessar a bola com as mãos", "Rebater a bola com um taco", "Segurar a bola por tempo indeterminado"], answer: 0 },
+        { category: "Futsal", q: "Qual é a função do fixo no Futsal?", opts: ["Ajudar na organização defensiva e iniciar a construção das jogadas", "Ficar exclusivamente dentro do gol", "Cobrar todos os pênaltis", "Atuar apenas como árbitro"], answer: 0 },
+        { category: "Futsal", q: "O que é uma finalização no Futsal?", opts: ["Uma tentativa de marcar o gol", "Um passe para o goleiro", "Uma cobrança de lateral obrigatória", "Uma substituição"], answer: 0 },
+        { category: "Futsal", q: "Qual é a importância do passe no Futsal?", opts: ["Facilitar a circulação da bola e a construção das jogadas", "Impedir qualquer movimentação", "Substituir a marcação", "Fazer o cronômetro parar"], answer: 0 },
+        { category: "Futsal", q: "O que é marcação no Futsal?", opts: ["A ação de acompanhar e dificultar as ações do adversário", "Uma forma de comemorar um gol", "Uma cobrança de escanteio", "Um tipo de chute sem direção"], answer: 0 },
+        { category: "Futsal", q: "Por que o domínio de bola é importante no Futsal?", opts: ["Para controlar a bola e preparar a próxima ação", "Para segurar a bola com as mãos", "Para impedir os passes dos companheiros", "Para sair da quadra"], answer: 0 },
+
+        { category: "Esportes de Taco", q: "Qual é o objetivo básico dos esportes de campo e taco?", opts: ["Rebater a bola e avançar para conquistar pontos", "Marcar gols usando somente as mãos", "Passar a bola sobre uma rede", "Derrubar adversários"], answer: 0 },
+        { category: "Esportes de Taco", q: "No Beisebol, o que o rebatedor tenta fazer?", opts: ["Rebater a bola lançada e correr pelas bases", "Marcar um gol com os pés", "Fazer um saque por cima da rede", "Arremessar a bola contra o próprio time"], answer: 0 },
+        { category: "Esportes de Taco", q: "Qual objeto é usado para rebater a bola no Beisebol?", opts: ["Taco", "Raquete de tênis", "Bastão de hóquei", "Rede"], answer: 0 },
+        { category: "Esportes de Taco", q: "Por que correr pelas bases é importante no Beisebol?", opts: ["Porque permite avançar e conquistar pontos", "Porque substitui o rebatedor", "Porque encerra automaticamente a partida", "Porque impede o lançamento"], answer: 0 },
+
+        { category: "Kickball", q: "Qual movimento substitui a rebatida com taco no Kickball?", opts: ["Chute na bola", "Cabeceio", "Arremesso com as duas mãos", "Saque de vôlei"], answer: 0 },
+        { category: "Kickball", q: "Qual habilidade é bastante trabalhada no Kickball?", opts: ["Chute, corrida e tomada de decisão", "Somente natação", "Somente arremesso de dardo", "Somente equilíbrio em patins"], answer: 0 },
+        { category: "Kickball", q: "O Kickball se aproxima de qual esporte por sua organização em bases?", opts: ["Beisebol", "Handebol", "Futsal", "Vôlei"], answer: 0 },
+
+        { category: "Mídia", q: "Como a mídia pode contribuir para a educação esportiva?", opts: ["Divulgando informações, regras, histórias e debates sobre o esporte", "Escondendo resultados", "Proibindo debates", "Incentivando sempre a violência"], answer: 0 },
+        { category: "Mídia", q: "O que é importante ao analisar uma notícia esportiva?", opts: ["Verificar a fonte e comparar informações", "Acreditar em qualquer mensagem", "Ignorar a origem da informação", "Compartilhar sem ler"], answer: 0 },
+        { category: "Mídia", q: "Qual problema ético pode ser discutido pela mídia esportiva?", opts: ["Doping e corrupção", "Somente o tamanho das quadras", "A cor da bola", "A duração do intervalo escolar"], answer: 0 },
+        { category: "Mídia", q: "Por que as redes sociais mudaram a relação entre esporte e público?", opts: ["Permitem comunicação e divulgação de conteúdos em tempo real", "Impedem qualquer interação", "Acabaram com as transmissões", "Funcionam apenas para árbitros"], answer: 0 },
+
+        { category: "Danças de Salão", q: "O que significa dançar em sintonia com o parceiro?", opts: ["Coordenar movimentos, ritmo e comunicação corporal", "Dançar sem observar o ritmo", "Executar movimentos totalmente independentes", "Evitar qualquer interação"], answer: 0 },
+        { category: "Danças de Salão", q: "Qual elemento é fundamental para acompanhar uma dança de salão?", opts: ["Ritmo musical", "Taco", "Trave", "Rede"], answer: 0 },
+        { category: "Danças de Salão", q: "Qual dança é tradicionalmente associada à Argentina?", opts: ["Tango", "Valsa", "Samba de roda", "Forró"], answer: 0 },
+        { category: "Danças de Salão", q: "Qual é uma característica da Valsa?", opts: ["Compasso ternário e movimentos de giro", "Uso obrigatório de taco", "Chutes na bola", "Corridas pelas bases"], answer: 0 },
+        { category: "Danças de Salão", q: "O que as danças de salão podem desenvolver além da coordenação motora?", opts: ["Comunicação, cooperação e expressão corporal", "Somente velocidade de corrida", "Somente força dos braços", "Apenas resistência física"], answer: 0 },
+        { category: "Danças de Salão", q: "Qual atitude favorece uma boa dança em dupla?", opts: ["Respeitar o parceiro e manter atenção aos movimentos", "Ignorar o parceiro", "Empurrar o parceiro", "Não acompanhar a música"], answer: 0 }
+
+    ];
+
+    let currentStage = 0, playerHP = 100, enemyHP = 100, timeLeft = 20.0;
+    let gameRunning = false, isProcessingTurn = false, lastTimestamp = 0;
+    let currentQuestionObj = null;
+    let availableQuestions = [];
+
+    let particles = [], screenShake = 0, floatingTexts = [], stars = [];
+    let currentScore = 0, highScore = parseInt(localStorage.getItem('mathFighterHighScore')) || 0;
+
+    const canvas = document.getElementById('stageCanvas');
+    const ctx = canvas.getContext('2d');
+
+    const playerShip = { x: 120, y: 150, color: '#00f0ff', state: 'idle' };
+    const enemyShip = { x: 600, y: 150, color: '#ff0055', state: 'idle', exploding: false, explodeTimer: 0 };
+    
+    // Cores aleatórias para a nave adversária a cada fase
+    const enemyColors = [
+        '#ff0055', '#ff8800', '#aa00ff', '#00ffcc', '#ccff00',
+        '#ffea00', '#0088ff', '#ff00aa', '#00ff44', '#ffffff'
+    ];
+
+    // Bandeira e nome da nave adversária em cada fase.
+    const enemyFlags = [
+        '🇧🇷', '🇺🇸', '🇦🇷', '🇫🇷', '🇯🇵',
+        '🇪🇸', '🇮🇹', '🇩🇪', '🇲🇽', '🇵🇹'
+    ];
+
+    const enemyCountries = [
+        'BRASIL', 'ESTADOS UNIDOS', 'ARGENTINA', 'FRANÇA', 'JAPÃO',
+        'ESPANHA', 'ITÁLIA', 'ALEMANHA', 'MÉXICO', 'PORTUGAL'
+    ];
+
+    let laser = { active: false, startX: 0, startY: 0, targetX: 0, targetY: 0, color: '#00ff66', progress: 0 };
+
+    for(let i=0; i<60; i++) {
+        stars.push({ x: Math.random() * 720, y: Math.random() * 300, size: Math.random() * 2 + 1, speed: Math.random() * 1.5 + 0.5 });
+    }
+
+    updateScoreDisplay();
+
+    document.getElementById('btn-start').onclick = function() {
+        initAudio(); playSound('laser'); startGame();
+    };
+
+    function addParticles(x, y, color, count = 20) {
+        for (let i = 0; i < count; i++) {
+            particles.push({ x: x, y: y, vx: (Math.random() - 0.5) * 16, vy: (Math.random() - 0.5) * 16, radius: Math.random() * 4 + 2, color: color, life: 1.0 });
+        }
+    }
+
+    function addFloatingText(text, x, y, color) { floatingTexts.push({ text, x, y, color, life: 1.0 }); }
+    function triggerShake(intensity = 10) { screenShake = intensity; }
+
+    function updateScoreDisplay() {
+        document.getElementById('score-display').innerText = currentScore;
+        document.getElementById('highscore-hud-display').innerText = highScore;
+        document.getElementById('overlay-highscore').innerText = highScore;
+    }
+
+    function startGame() {
+        document.getElementById('overlay').classList.add('hide');
+        currentStage = 0; playerHP = 100; currentScore = 0;
+        refillQuestions();
+        updateScoreDisplay(); gameRunning = true; startBGM(); loadStage();
+    }
+
+    function refillQuestions() {
+        availableQuestions = [...masterPool].sort(() => Math.random() - 0.5);
+    }
+
+    function loadStage() {
+        if (currentStage >= 10) { endGame(true); return; }
+        enemyHP = 100;
+        enemyShip.state = 'idle';
+        enemyShip.exploding = false;
+        // Muda a cor da nave adversária a cada fase
+        enemyShip.color = enemyColors[currentStage % enemyColors.length];
+
+        const flag = enemyFlags[currentStage % enemyFlags.length];
+        const country = enemyCountries[currentStage % enemyCountries.length];
+        document.getElementById('enemy-name').innerText =
+            `NAVE ${country} ${flag}`;
+
+        updateHPDisplay();
+        showQuestion();
+    }
+
+    function showQuestion() {
+        isProcessingTurn = false;
+        playerShip.state = 'idle'; enemyShip.state = 'idle';
+        laser.active = false;
+        
+        if (availableQuestions.length === 0) refillQuestions();
+
+        currentQuestionObj = availableQuestions.pop();
+        document.getElementById('stage-title').innerText = `FASE ${currentStage + 1}/10 (${currentQuestionObj.category})`;
+        document.getElementById('question-text').innerText = currentQuestionObj.q;
+
+        const grid = document.getElementById('options-grid'); grid.innerHTML = '';
+        
+        let optsWithIndex = currentQuestionObj.opts.map((opt, idx) => ({ text: opt, originalIdx: idx }));
+        optsWithIndex.sort(() => Math.random() - 0.5);
+
+        optsWithIndex.forEach((item) => {
+            const btn = document.createElement('button'); 
+            btn.className = 'btn-opt'; 
+            btn.innerText = item.text;
+            const isCorrect = (item.originalIdx === currentQuestionObj.answer);
+            btn.onclick = () => handleAnswer(isCorrect, btn);
+            grid.appendChild(btn);
+        });
+
+        timeLeft = 20.0; document.getElementById('timer-display').classList.remove('danger');
+    }
+
+    function handleAnswer(isCorrect, btn) {
+        if (isProcessingTurn || !gameRunning) return;
+        isProcessingTurn = true;
+        
+        document.querySelectorAll('.btn-opt').forEach((b) => {
+            b.disabled = true; 
+            const originalTextIndex = currentQuestionObj.opts.indexOf(b.innerText);
+            if (originalTextIndex === currentQuestionObj.answer) {
+                b.classList.add('reveal-correct');
+            }
+        });
+        
+        if (btn) btn.classList.add(isCorrect ? 'correct' : 'wrong');
+
+        if (isCorrect) {
+            currentScore += (100 + Math.floor(timeLeft * 15));
+            if (currentScore > highScore) { highScore = currentScore; localStorage.setItem('mathFighterHighScore', highScore); }
+            updateScoreDisplay();
+        }
+        executeTurn(isCorrect);
+    }
+
+    function executeTurn(correct) {
+        playerShip.state = 'shoot'; 
+        playSound('laser');
+        
+        laser.active = true;
+        laser.progress = 0;
+        laser.startX = playerShip.x + 20;
+        laser.startY = playerShip.y;
+        laser.targetX = enemyShip.x - 10;
+        laser.targetY = enemyShip.y + (Math.random() * 40 - 20);
+        laser.color = correct ? '#00ff66' : '#ff0055';
+        
+        if (correct) {
+            setTimeout(() => {
+                enemyShip.state = 'hit';
+                triggerShake(8);
+                addParticles(enemyShip.x, enemyShip.y, '#00ff66', 15);
+                addFloatingText("IMPACTO!", enemyShip.x - 40, enemyShip.y - 30, '#00ff66');
+                enemyHP = Math.max(0, enemyHP - 35);
+                updateHPDisplay();
+
+                // Se o HP do inimigo zerar, ativa animação espetacular de desintegração/explosão
+                if (enemyHP <= 0) {
+                    enemyShip.exploding = true;
+                    enemyShip.explodeTimer = 1.0;
+                    playSound('explosion');
+                    triggerShake(18);
+                    addParticles(enemyShip.x, enemyShip.y, '#ffaa00', 40);
+                    addParticles(enemyShip.x, enemyShip.y, '#ff0055', 30);
+                }
+            }, 300);
+
+            setTimeout(() => {
+                playerShip.state = 'idle';
+                if (enemyHP <= 0) { 
+                    playSound('win'); currentScore += 500; updateScoreDisplay(); 
+                    setTimeout(() => { currentStage++; loadStage(); }, 1200); 
+                } else { 
+                    showQuestion(); 
+                }
+            }, 1400);
+
+        } else {
+            playSound('wrong');
+            setTimeout(() => {
+                triggerShake(12);
+                addParticles(playerShip.x, playerShip.y, '#ff0055', 15);
+                addFloatingText("ERROU!", playerShip.x, playerShip.y - 30, '#ff0055');
+                playerHP = Math.max(0, playerHP - 25);
+                updateHPDisplay();
+                playerShip.state = 'hit';
+            }, 300);
+
+            setTimeout(() => {
+                enemyShip.state = 'idle'; playerShip.state = 'idle';
+                if (playerHP <= 0) { endGame(false); } else { showQuestion(); }
+            }, 1400);
+        }
+    }
+
+    function updateHPDisplay() {
+        document.getElementById('player-hp').style.width = playerHP + '%';
+        document.getElementById('enemy-hp').style.width = enemyHP + '%';
+    }
+
+    function endGame(won) {
+        gameRunning = false; stopBGM();
+        const overlay = document.getElementById('overlay');
+        document.getElementById('overlay-title').innerText = won ? "MISSÃO CUMPRIDA!" : "NAVE DESTRUÍDA";
+        document.getElementById('overlay-title').style.color = won ? "#00ff66" : "#ff0055";
+        document.getElementById('overlay-desc').innerHTML = `${won ? "Parabéns comandante! Você completou todas as fases do Jogão da Revisão!" : "Sua nave foi abatida. Tente revisar novamente!"}<br><br>Pontuação Final: <strong>${currentScore} PTS</strong>`;
+        overlay.classList.remove('hide'); updateScoreDisplay();
+    }
+
+    function drawSpaceship(ship, isEnemy) {
+        ctx.save();
+        ctx.translate(ship.x, ship.y);
+        
+        if (isEnemy) {
+            ctx.scale(-1, 1); 
+        }
+
+        if (ship.exploding) {
+            // Animação de desintegração/destruição da nave
+            ctx.globalAlpha = ship.explodeTimer;
+            ctx.rotate(Math.random() * 0.4 - 0.2);
+            ctx.scale(1 + (1 - ship.explodeTimer), 1 + (1 - ship.explodeTimer));
+        } else if (ship.state === 'hit') {
+            ctx.translate((Math.random() - 0.5) * 8, (Math.random() - 0.5) * 8);
+        }
+
+        // Propulsor
+        ctx.fillStyle = isEnemy ? '#00f0ff' : '#ffaa00';
+        ctx.beginPath();
+        ctx.moveTo(-25, 0); ctx.lineTo(-40, -6); ctx.lineTo(-40, 6); ctx.closePath();
+        ctx.fill();
+
+        // Corpo
+        ctx.fillStyle = ship.color;
+        ctx.beginPath();
+        ctx.moveTo(-20, -12);
+        ctx.lineTo(25, 0);
+        ctx.lineTo(-20, 12);
+        ctx.lineTo(-12, 0);
+        ctx.closePath();
+        ctx.fill();
+
+        // Asas
+        ctx.fillStyle = isEnemy ? '#222244' : '#0088aa';
+        ctx.beginPath();
+        ctx.moveTo(-10, -10); ctx.lineTo(0, -25); ctx.lineTo(10, -5); ctx.closePath();
+        ctx.fill();
+        ctx.beginPath();
+        ctx.moveTo(-10, 10); ctx.lineTo(0, 25); ctx.lineTo(10, 5); ctx.closePath();
+        ctx.fill();
+
+        // Cockpit
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(5, 0, 5, 0, Math.PI*2);
+        ctx.fill();
+
+        ctx.restore();
+    }
+
+    function mainLoop(timestamp) {
+        if (!lastTimestamp) lastTimestamp = timestamp;
+        let delta = (timestamp - lastTimestamp) / 1000; lastTimestamp = timestamp;
+
+        if (gameRunning && !isProcessingTurn) {
+            timeLeft -= delta;
+            if (timeLeft <= 3.0) document.getElementById('timer-display').classList.add('danger');
+            if (timeLeft <= 0) { timeLeft = 0; handleAnswer(false, null); }
+            document.getElementById('timer-display').innerText = timeLeft.toFixed(1);
+        }
+
+        if (enemyShip.exploding) {
+            enemyShip.explodeTimer -= delta * 1.5;
+            if (enemyShip.explodeTimer < 0) enemyShip.explodeTimer = 0;
+        }
+
+        ctx.save();
+        if (screenShake > 0) { 
+            ctx.translate((Math.random() - 0.5) * screenShake, (Math.random() - 0.5) * screenShake); 
+            screenShake *= 0.85; 
+            if (screenShake < 0.5) screenShake = 0; 
+        }
+
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        
+        ctx.fillStyle = '#020208';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        ctx.fillStyle = '#ffffff';
+        stars.forEach(star => {
+            star.x -= star.speed;
+            if (star.x < 0) star.x = canvas.width;
+            ctx.globalAlpha = Math.random() * 0.7 + 0.3;
+            ctx.fillRect(star.x, star.y, star.size, star.size);
+        });
+        ctx.globalAlpha = 1.0;
+
+        drawSpaceship(playerShip, false);
+        drawSpaceship(enemyShip, true);
+
+        if (laser.active) {
+            laser.progress += delta * 4;
+            if (laser.progress > 1) laser.progress = 1;
+            
+            let curX = laser.startX + (laser.targetX - laser.startX) * laser.progress;
+            let curY = laser.startY + (laser.targetY - laser.startY) * laser.progress;
+
+            ctx.strokeStyle = laser.color;
+            ctx.lineWidth = 4;
+            ctx.shadowBlur = 12;
+            ctx.shadowColor = laser.color;
+            ctx.beginPath();
+            ctx.moveTo(laser.startX, laser.startY);
+            ctx.lineTo(curX, curY);
+            ctx.stroke();
+            ctx.shadowBlur = 0;
+        }
+
+        particles.forEach((p, index) => {
+            p.x += p.vx; p.y += p.vy; p.life -= 0.04;
+            if (p.life <= 0) { particles.splice(index, 1); } 
+            else { 
+                ctx.fillStyle = p.color; ctx.globalAlpha = p.life; 
+                ctx.beginPath(); ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2); ctx.fill(); 
+                ctx.globalAlpha = 1.0; 
+            }
+        });
+
+        floatingTexts.forEach((ft, index) => {
+            ft.y -= 1.2; ft.life -= 0.025;
+            if (ft.life <= 0) { floatingTexts.splice(index, 1); } 
+            else { 
+                ctx.save(); ctx.font = 'bold 20px Courier New'; ctx.fillStyle = ft.color; ctx.globalAlpha = ft.life; 
+                ctx.fillText(ft.text, ft.x, ft.y); ctx.restore(); 
+            }
+        });
+
+        ctx.restore(); 
+        requestAnimationFrame(mainLoop);
+    }
+
+    requestAnimationFrame(mainLoop);
+</script>
+ </body>
+</html>
